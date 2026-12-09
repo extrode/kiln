@@ -1,0 +1,11 @@
+tmp/
+bin/
+obj/
+.worktrees/
+.claude/worktrees/
+*.user
+.DS_Store
+/dist/
+
+# Local-only: inventory of private repos, kept out of the public repo.
+/docs/migration.md

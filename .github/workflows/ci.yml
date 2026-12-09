@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  # release.yml runs the whole suite through this before it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: windows-latest
+            rid: win-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: AOT prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+      - run: dotnet publish src/Kiln -c Release -r ${{ matrix.rid }} -o out
+      - name: Smoke
+        shell: bash
+        run: ./out/kiln --help

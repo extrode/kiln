@@ -1,0 +1,203 @@
+# Publishes the Extrode.Kiln .NET tool to nuget.org and GitHub Packages and attaches the packages
+# to a GitHub Release. Same shape as pare's release.yml. Triggered by version tags only:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# The tag must match <Version> in Directory.Build.props; the guard step fails the run otherwise.
+# Extrode.Kiln is a RID-specific tool: a pointer package, one NativeAOT package per RID (kiln runs
+# on every script start, so it stays native), and a framework-dependent `any` fallback. NativeAOT
+# cannot cross OS, so each RID packs on a runner of its own kind (scripts/pack-tool.sh). The
+# pointer names every RID, and an install on a RID whose package is missing fails, so nothing is
+# published unless every package is present. A manual run (workflow_dispatch) checks trusted
+# publishing and packs everything as workflow artifacts without publishing: use it before tagging.
+#
+# Trusted publishing (OIDC), not a stored key: NuGet/login exchanges the workflow's short-lived
+# OIDC token for a key valid for one hour. The policy on nuget.org must name this file,
+# release.yml, and the environment `packages`.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-trusted-publishing:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: packages
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: NuGet.org login (OIDC, short-lived key)
+        id: nuget-login
+        # Pinned by digest: this step mints the nuget.org publishing key. v1 = 8d19675.
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          # The nuget.org profile name, not an email address.
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Report
+        env:
+          KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "::notice title=Trusted publishing works::nuget.org issued a short-lived key."
+          else
+            echo "::error title=No key issued::The token exchange returned nothing. Check the policy's workflow file name and environment."
+            exit 1
+          fi
+
+  ci:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/ci.yml
+
+  # One job per RID, on a runner that can build it. musl builds run in an Alpine container on a
+  # runner of the same architecture; the SDK is installed there from global.json, because the
+  # sdk:10.0-alpine image's own SDK may be an older feature band than the pin.
+  pack:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: pointer, os: ubuntu-latest }
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: linux-musl-x64, os: ubuntu-latest, alpine: true }
+          - { target: linux-musl-arm64, os: ubuntu-24.04-arm, alpine: true }
+          - { target: osx-arm64, os: macos-latest }
+          # Built on the arm64 runner; run under Rosetta when the image has it.
+          - { target: osx-x64, os: macos-latest }
+          - { target: win-x64, os: windows-latest }
+          - { target: win-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        if: ${{ !matrix.alpine }}
+        with:
+          global-json-file: global.json
+      - name: AOT prerequisites
+        if: runner.os == 'Linux' && !matrix.alpine
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Pack
+        if: ${{ !matrix.alpine }}
+        shell: bash
+        run: scripts/pack-tool.sh ${{ matrix.target }}
+      - name: Pack (Alpine)
+        if: ${{ matrix.alpine }}
+        # Image pinned by digest (sdk:10.0-alpine, 2026-12-09) and the install script by commit and
+        # SHA-256 (dotnet/install-scripts ee83f9c), as the actions are: they build what is published.
+        # The container is root over a checkout owned by the runner user, so git (SourceLink) is told
+        # the dir is safe.
+        run: |
+          docker run --rm -v "$PWD":/repo -w /repo mcr.microsoft.com/dotnet/sdk@sha256:044eb0d119adb0b9f8a2a9ad039742d61aa70ff17a8e9d67648464250da0193e sh -c '
+            set -e
+            apk add -q bash curl clang build-base zlib-dev
+            curl -sSL https://raw.githubusercontent.com/dotnet/install-scripts/ee83f9c42135205be4e0503bd472b6f99c9b7d51/src/dotnet-install.sh -o /tmp/dotnet-install.sh
+            echo "082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e  /tmp/dotnet-install.sh" | sha256sum -c -
+            bash /tmp/dotnet-install.sh --jsonfile global.json --install-dir /dn
+            printf "[safe]\n\tdirectory = *\n" > "$HOME/.gitconfig"
+            PATH=/dn:$PATH DOTNET_ROOT=/dn scripts/pack-tool.sh ${{ matrix.target }}
+            chmod -R a+rwX dist tmp'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.target }}
+          path: dist/packages/*.nupkg
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [ci, pack]
+    runs-on: ubuntu-latest
+    # Waits for a required reviewer (Settings > Environments > packages) before it runs.
+    environment: packages
+    permissions:
+      contents: write   # gh release create
+      id-token: write   # NuGet/login
+      packages: write   # push to GitHub Packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Guard - tag matches Directory.Build.props Version
+        run: |
+          PROP_VERSION=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props | head -1)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "props=$PROP_VERSION tag=$TAG_VERSION"
+          [ "$PROP_VERSION" = "$TAG_VERSION" ] || { echo "::error::tag $GITHUB_REF_NAME != <Version>$PROP_VERSION"; exit 1; }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: dist/packages
+          merge-multiple: true
+
+      - name: Guard - every RID the pointer names has its package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test -s "dist/packages/Extrode.Kiln.$version.nupkg" || { echo "::error::missing pointer package"; exit 1; }
+          rids=$(sed -n 's:.*<ToolPackageRuntimeIdentifiers>\(.*\)</ToolPackageRuntimeIdentifiers>.*:\1:p' src/Kiln/Kiln.csproj | tr ';' ' ')
+          for rid in $rids; do
+            test -s "dist/packages/Extrode.Kiln.$rid.$version.nupkg" || { echo "::error::missing Extrode.Kiln.$rid.$version.nupkg"; exit 1; }
+          done
+          ls -la dist/packages
+
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: NuGet.org login (OIDC, short-lived key)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      # RID packages before the pointer, which narrows (does not close: nuget.org indexes each
+      # package on its own) the window where the pointer is listed and a RID package is not.
+      # --skip-duplicate: a re-run of a partly failed release must not stop on a package that
+      # already landed.
+      - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for pkg in $(ls dist/packages/*.nupkg | grep -v "/Extrode.Kiln.$version.nupkg$") "dist/packages/Extrode.Kiln.$version.nupkg"; do
+            dotnet nuget push "$pkg" \
+              --source "https://api.nuget.org/v3/index.json" \
+              --api-key "$NUGET_API_KEY" \
+              --skip-duplicate
+          done
+
+      - name: Push to GitHub Packages
+        env:
+          GH_PACKAGES_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for pkg in $(ls dist/packages/*.nupkg | grep -v "/Extrode.Kiln.$version.nupkg$") "dist/packages/Extrode.Kiln.$version.nupkg"; do
+            dotnet nuget push "$pkg" \
+              --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --api-key "$GH_PACKAGES_TOKEN" \
+              --skip-duplicate
+          done
+
+      - name: GitHub Release with the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A re-run for a moved tag finds the release already there. Leave it alone: replacing
+          # its packages with this run's rebuilt ones would make them differ from what nuget.org holds.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME exists; leaving it as it is."
+            exit 0
+          fi
+          prerelease=""
+          case "$GITHUB_REF_NAME" in
+            v0.*|*-*) prerelease="--prerelease" ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" dist/packages/* --generate-notes --verify-tag $prerelease
