@@ -21,8 +21,9 @@ Small, clear, and could be picked up without a design decision.
 - Integration tests hit their 2-minute waits under full-suite load on this Mac (2026-12-09:
   `JitAfterBuildKeepsNative`, `FailedPublishBacksOffThenRetries`; each passed alone).
 - `HangTests` attach tests now skip under Yama `ptrace_scope` != 0 (non-root) and on macOS outside
-  `_developer` (2026-12-09). Unverified: that the runner skips rather than hangs, and whether
-  createdump can dump kiln's NativeAOT process on Linux at all (never seen to pass there).
+  `_developer` (2026-12-09), and on macOS under GitHub Actions, where createdump hangs 2 min past
+  both checks (cause not found). Unverified: whether createdump can dump kiln's NativeAOT process
+  on Linux at all (never seen to pass there; ubuntu-latest has ptrace_scope 1).
 - Branch pushes to the public `extrode/kiln` trigger no workflow runs (tag pushes do); cause not
   found (2026-12-09). `ci.yml` has `workflow_dispatch` as the workaround.
 - Linux `FinishedPublisherIsNotTheScriptsZombie` failed in CI before billing blocked runs; cause

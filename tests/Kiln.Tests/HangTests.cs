@@ -163,6 +163,9 @@ public class HangTests
                 return "macOS developer mode is off: attaching would open a password dialog (sudo DevToolsSecurity -enable)";
             if (geteuid() != 0 && !Output("/usr/bin/id", "-Gn").Split().Contains("_developer"))
                 return "not in the _developer group: attaching would open a password dialog";
+            // Measured 2026-12-09: macos-latest passes both checks and createdump still waits out the limit.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                return "GitHub's macOS runners hang on attach (cause not found)";
             return null;
         }
         if (ptrace && OperatingSystem.IsLinux() && File.Exists(YamaScope))
