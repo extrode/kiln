@@ -65,6 +65,17 @@ public class PackageTests
             Assert.Matches("@[0-9a-f]{40}$", ref_);
     }
 
+    // The Alpine jobs install their own SDK; an exact version misses the patches setup-dotnet gets (NU1903 on 10.0.401).
+    [Fact]
+    public void AlpineSdkFollowsTheGlobalJsonFeatureBand()
+    {
+        var pin = Regex.Match(Read("global.json"), "\"version\": \"(\\d+\\.\\d+\\.\\d)\\d\\d\"").Groups[1].Value;
+        Assert.NotEmpty(pin);
+        var release = Read(".github", "workflows", "release.yml");
+        Assert.Contains($"dotnet-install.sh --channel {pin}xx ", release);
+        Assert.DoesNotContain("dotnet-install.sh --jsonfile", release);
+    }
+
     [Fact]
     public void ReleasePacksEveryRidThePointerNames()
     {

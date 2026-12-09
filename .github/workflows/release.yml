@@ -57,8 +57,10 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # One job per RID, on a runner that can build it. musl builds run in an Alpine container on a
-  # runner of the same architecture; the SDK is installed there from global.json, because the
-  # sdk:10.0-alpine image's own SDK may be an older feature band than the pin.
+  # runner of the same architecture; the SDK is installed there, because the sdk:10.0-alpine
+  # image's own SDK may be an older feature band than the pin. By channel (global.json's feature
+  # band), not --jsonfile: that installs the exact pinned version and ignores rollForward, and
+  # 10.0.401's ILCompiler fails restore on a known advisory (NU1903) that later patches fix.
   pack:
     strategy:
       fail-fast: false
@@ -102,7 +104,7 @@ jobs:
             apk add -q bash curl clang build-base zlib-dev
             curl -sSL https://raw.githubusercontent.com/dotnet/install-scripts/ee83f9c42135205be4e0503bd472b6f99c9b7d51/src/dotnet-install.sh -o /tmp/dotnet-install.sh
             echo "082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e  /tmp/dotnet-install.sh" | sha256sum -c -
-            bash /tmp/dotnet-install.sh --jsonfile global.json --install-dir /dn
+            bash /tmp/dotnet-install.sh --channel 10.0.4xx --install-dir /dn
             printf "[safe]\n\tdirectory = *\n" > "$HOME/.gitconfig"
             PATH=/dn:$PATH DOTNET_ROOT=/dn scripts/pack-tool.sh ${{ matrix.target }}
             chmod -R a+rwX dist tmp'
