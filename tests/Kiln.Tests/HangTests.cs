@@ -61,7 +61,7 @@ public class HangTests
     public void StacksNameWhatTheProcessWaitsOn()
     {
         Assert.SkipWhen(HangReport.FindTool("dotnet-stack") is null, "dotnet-stack not installed");
-        var blocked = AttachBlocked();
+        var blocked = AttachBlocked(ptrace: false);
         Assert.SkipWhen(blocked is not null, blocked ?? "");
         using var d = new TestDir();
         var (waiter, held) = KilnWaitingOnALock(d);
@@ -80,7 +80,7 @@ public class HangTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows' createdump takes no pid");
         var dotnet = DotnetSdk.FindDotnet();
         Assert.SkipWhen(DotnetSdk.FindCreatedump(dotnet) is null, "no createdump in the SDK's runtimes");
-        var blocked = AttachBlocked();
+        var blocked = AttachBlocked(ptrace: true);
         Assert.SkipWhen(blocked is not null, blocked ?? "");
         using var d = new TestDir();
         var (waiter, held) = KilnWaitingOnALock(d);
@@ -151,9 +151,11 @@ public class HangTests
 
     // Why attaching to another process would fail or hang here, or null when it is allowed.
     // macOS asks for a password unless developer mode is on and the user is in _developer; with no
-    // one to answer (a CI runner) the attach hangs until the 2-minute limit. Linux's Yama blocks
-    // attaching to a non-child unless ptrace_scope is 0, or the caller is root at scope 1-2.
-    static string? AttachBlocked()
+    // one to answer (a CI runner) the attach hangs until the 2-minute limit. On Linux only ptrace
+    // (createdump) is limited, not dotnet-stack's diagnostics socket: Yama blocks a non-child unless
+    // ptrace_scope is 0, or the caller holds CAP_SYS_PTRACE at scope 1-2 (root in a default Docker
+    // container does not).
+    static string? AttachBlocked(bool ptrace)
     {
         if (OperatingSystem.IsMacOS())
         {
@@ -163,16 +165,21 @@ public class HangTests
                 return "not in the _developer group: attaching would open a password dialog";
             return null;
         }
-        if (OperatingSystem.IsLinux() && File.Exists(YamaScope))
+        if (ptrace && OperatingSystem.IsLinux() && File.Exists(YamaScope))
         {
             var scope = File.ReadAllText(YamaScope).Trim();
-            if (scope != "0" && (scope == "3" || geteuid() != 0))
-                return $"{YamaScope} is {scope}: only a parent or root may attach";
+            if (scope != "0" && (scope == "3" || !HasSysPtrace()))
+                return $"{YamaScope} is {scope} and CAP_SYS_PTRACE is not held: only a parent may attach";
         }
         return null;
     }
 
     const string YamaScope = "/proc/sys/kernel/yama/ptrace_scope";
+    const int CapSysPtrace = 19;
+
+    static bool HasSysPtrace() =>
+        File.ReadLines("/proc/self/status").FirstOrDefault(l => l.StartsWith("CapEff:", StringComparison.Ordinal)) is { } line
+        && (Convert.ToUInt64(line["CapEff:".Length..].Trim(), 16) >> CapSysPtrace & 1) == 1;
 
     static string Output(string file, string arg)
     {
