@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Kiln.Tests;
@@ -60,7 +61,8 @@ public class HangTests
     public void StacksNameWhatTheProcessWaitsOn()
     {
         Assert.SkipWhen(HangReport.FindTool("dotnet-stack") is null, "dotnet-stack not installed");
-        Assert.SkipUnless(AttachAllowed(), DevToolsDisabled);
+        var blocked = AttachBlocked();
+        Assert.SkipWhen(blocked is not null, blocked ?? "");
         using var d = new TestDir();
         var (waiter, held) = KilnWaitingOnALock(d);
         try
@@ -78,7 +80,8 @@ public class HangTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows' createdump takes no pid");
         var dotnet = DotnetSdk.FindDotnet();
         Assert.SkipWhen(DotnetSdk.FindCreatedump(dotnet) is null, "no createdump in the SDK's runtimes");
-        Assert.SkipUnless(AttachAllowed(), DevToolsDisabled);
+        var blocked = AttachBlocked();
+        Assert.SkipWhen(blocked is not null, blocked ?? "");
         using var d = new TestDir();
         var (waiter, held) = KilnWaitingOnALock(d);
         try
@@ -144,17 +147,39 @@ public class HangTests
         Assert.NotNull(buildLock);
     }
 
-    const string DevToolsDisabled = "macOS developer mode is off: attaching would open a password dialog (sudo DevToolsSecurity -enable)";
+    [DllImport("libc")] static extern uint geteuid();
 
-    // macOS asks for a password before letting a process attach to another unless developer mode is on.
-    static bool AttachAllowed()
+    // Why attaching to another process would fail or hang here, or null when it is allowed.
+    // macOS asks for a password unless developer mode is on and the user is in _developer; with no
+    // one to answer (a CI runner) the attach hangs until the 2-minute limit. Linux's Yama blocks
+    // attaching to a non-child unless ptrace_scope is 0, or the caller is root at scope 1-2.
+    static string? AttachBlocked()
     {
-        if (!OperatingSystem.IsMacOS())
-            return true;
-        using var p = Process.Start(new ProcessStartInfo("/usr/sbin/DevToolsSecurity", ["-status"]) { RedirectStandardOutput = true })!;
-        var status = p.StandardOutput.ReadToEnd();
+        if (OperatingSystem.IsMacOS())
+        {
+            if (!Output("/usr/sbin/DevToolsSecurity", "-status").Contains("currently enabled", StringComparison.Ordinal))
+                return "macOS developer mode is off: attaching would open a password dialog (sudo DevToolsSecurity -enable)";
+            if (geteuid() != 0 && !Output("/usr/bin/id", "-Gn").Split().Contains("_developer"))
+                return "not in the _developer group: attaching would open a password dialog";
+            return null;
+        }
+        if (OperatingSystem.IsLinux() && File.Exists(YamaScope))
+        {
+            var scope = File.ReadAllText(YamaScope).Trim();
+            if (scope != "0" && (scope == "3" || geteuid() != 0))
+                return $"{YamaScope} is {scope}: only a parent or root may attach";
+        }
+        return null;
+    }
+
+    const string YamaScope = "/proc/sys/kernel/yama/ptrace_scope";
+
+    static string Output(string file, string arg)
+    {
+        using var p = Process.Start(new ProcessStartInfo(file, [arg]) { RedirectStandardOutput = true })!;
+        var output = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
-        return status.Contains("currently enabled", StringComparison.Ordinal);
+        return output;
     }
 
     // A kiln run blocked on the script's build lock, which the test holds: a live .NET process

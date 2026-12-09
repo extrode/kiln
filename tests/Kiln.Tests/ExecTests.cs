@@ -47,6 +47,8 @@ public class NativeExecTests
 
     [DllImport("libc")] static extern int sigaction(int sig, byte[]? act, byte[]? old);
 
+    const int SA_RESTORER = 0x04000000;
+
     // Every signal's handler, mask and flags, so a reset that is not undone shows as a diff.
     static string Actions()
     {
@@ -58,8 +60,10 @@ public class NativeExecTests
                 all.Add("-");
             // Linux glibc 64-bit: handler at 0, sa_mask at 8 (128 bytes, of which the kernel fills 8;
             // glibc copies the other 120 from uninitialized stack), sa_flags at 136, sa_restorer at 144.
+            // glibc's sigaction adds SA_RESTORER and its own restorer to every action it sets, so a
+            // restored never-touched SIG_DFL differs from the original only there: both are left out.
             else if (OperatingSystem.IsLinux())
-                all.Add(Convert.ToHexString(a.AsSpan(0, 16)) + Convert.ToHexString(a.AsSpan(136, 16)));
+                all.Add(Convert.ToHexString(a.AsSpan(0, 16)) + (BitConverter.ToInt32(a, 136) & ~SA_RESTORER).ToString("X8"));
             else
                 all.Add(Convert.ToHexString(a));
         }
