@@ -12,16 +12,19 @@ wish list; the value is in recording the ones nobody has got to yet.
 Small, clear, and could be picked up without a design decision.
 
 - Linux as root: `PublisherTests.CleanupThatCannotDeleteDoesNotThrow` fails (root ignores the dir
-  mode, so the delete succeeds) and `NativeExecTests.FailedExecLeavesSignalStateAsItWas` fails;
-  both failed before the clean-lock-gc change too (cloud container, SDK 10.0.405, 2026-12-09).
+  mode, so the delete succeeds); `NativeExecTests.FailedExecLeavesSignalStateAsItWas` also failed
+  there, likely the SA_RESTORER diff fixed 2026-12-09. Both failed before the clean-lock-gc change too (cloud container, SDK 10.0.405, 2026-12-09).
 - `FileLock.IsRunning` treating `Win32Exception` as running (2026-12-09) has no test: it needs a
   process Windows denies access to. Check on wp1 with another user's or an elevated process.
 - `release.yml`: a re-run for a moved tag rebuilds and `--skip-duplicate` keeps what an earlier
   failed run already pushed, so one version can mix RID packages from two commits, silently.
 - Integration tests hit their 2-minute waits under full-suite load on this Mac (2026-12-09:
   `JitAfterBuildKeepsNative`, `FailedPublishBacksOffThenRetries`; each passed alone).
-- Linux `HangTests.DumpWritesAHeapDump` returns null in CI (also seen on macOS CI): likely
-  `ptrace_scope`/attach permission on hosted runners. Guard on the permission or skip in CI.
+- `HangTests` attach tests now skip under Yama `ptrace_scope` != 0 (non-root) and on macOS outside
+  `_developer` (2026-12-09). Unverified: that the runner skips rather than hangs, and whether
+  createdump can dump kiln's NativeAOT process on Linux at all (never seen to pass there).
+- Branch pushes to the public `extrode/kiln` trigger no workflow runs (tag pushes do); cause not
+  found (2026-12-09). `ci.yml` has `workflow_dispatch` as the workaround.
 - Linux `FinishedPublisherIsNotTheScriptsZombie` failed in CI before billing blocked runs; cause
   not found (2026-12-09).
 - Review d240db79..34e5d8d0 (2026-12-09), open:
