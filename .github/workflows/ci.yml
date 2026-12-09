@@ -6,7 +6,7 @@ on:
   pull_request:
   # release.yml runs the whole suite through this before it publishes.
   workflow_call:
-  # Run by hand on a branch before tagging: branch pushes have not triggered it on this repo.
+  # Run by hand before tagging: pushes to dev and main have started no run on this repo (2026-12-09).
   workflow_dispatch:
 
 permissions:
