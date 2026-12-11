@@ -81,6 +81,7 @@ public class PublisherTests
     public void LeftoverThatCannotBeDeletedDoesNotFailThePublish()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix file modes");
+        Assert.SkipWhen(geteuid() == 0, "root can delete from a read-only dir");
         using var d = new TestDir();
         var entry = new Entry(d.Path, "k", Path.Combine(d.Path, "x.cs"), "x");
         var locked = Path.Combine(entry.Dir, "old-1", "sub");
