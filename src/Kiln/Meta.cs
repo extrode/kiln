@@ -84,6 +84,9 @@ internal sealed record Meta(EntryState State, UInt128 SdkFingerprint, string Scr
 
     internal void Write(string path) => AtomicFile.Write(path, Serialize());
 
+    // For the run path, where `clean` may move the entry dir mid-write: see AtomicFile.WriteCreatingDir.
+    internal void WriteCreatingDir(string path) => AtomicFile.WriteCreatingDir(path, Serialize());
+
     // Identifies one build of the runfile dll; the runfile dir is keyed by path, not content.
     internal static (long Ticks, long Size)? DllStamp(string apphost)
     {

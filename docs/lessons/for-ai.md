@@ -52,3 +52,4 @@ next agent doesn't hit it. Keep entries true; delete stale ones.
 - Homebrew's `dotnet` (`/opt/homebrew/bin`, SDK 11 only since 2026-11-25) is ahead of `/usr/local/share/dotnet` on Sy's PATH, so `dotnet build` here fails on `global.json` 10.0.401: prefix `PATH=/usr/local/share/dotnet:$PATH`.
 - `#:` directives count only before the first token (CS9297 after it); comments, blank lines and other `#` lines may precede them (measured SDK 10.0.404). `CacheKey.Directives` follows that.
 - `dotnet run app.cs` sets `DOTNET_ROOT_<ARCH>` (e.g. `DOTNET_ROOT_ARM64`) to its install root for the app, even when `DOTNET_ROOT` is set (measured SDK 10.0.404); Kiln sets it before exec'ing a JIT apphost (`DotnetSdk.ApphostDotnetRoot`).
+- `File.Move(src, dst)` whose source dir was moved or deleted throws `FileNotFoundException` (naming `src`), not `DirectoryNotFoundException`; a retry for a vanished dir must catch both (Linux, SDK 10.0.405).
