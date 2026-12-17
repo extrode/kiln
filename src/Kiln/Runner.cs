@@ -70,16 +70,7 @@ internal static class Runner
                     {
                         apphost = entry.RunfileApphost;
                         var built = new Meta(state, sdk ?? 0, full, apphost, stamp.Ticks, stamp.Size);
-                        Directory.CreateDirectory(entry.Dir);
-                        // `clean` may move a meta-less entry dir that already existed (e.g. a failed
-                        // publish left it) between these two lines. The dir made by the retry is
-                        // new, and `clean` leaves a young meta-less dir alone.
-                        try { built.Write(entry.MetaPath); }
-                        catch (DirectoryNotFoundException)
-                        {
-                            Directory.CreateDirectory(entry.Dir);
-                            built.Write(entry.MetaPath);
-                        }
+                        built.WriteCreatingDir(entry.MetaPath);
                     }
                 }
             }

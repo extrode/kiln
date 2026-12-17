@@ -27,8 +27,6 @@ Small, clear, and could be picked up without a design decision.
 - Linux `FinishedPublisherIsNotTheScriptsZombie` failed in CI before billing blocked runs; cause
   not found (2026-12-09).
 - Review d240db79..34e5d8d0 (2026-12-09), open:
-  - `Runner.cs:77` retry catches only `DirectoryNotFoundException`; `clean` moving the entry dir
-    between `AtomicFile.Write`'s temp write and `File.Move` throws `FileNotFoundException`, run exits 1.
   - `Commands.cs:166` clean treats an unreadable meta as meta-less and skips the build-lock check.
   - `FileLock.cs:67` `AcquireBuild` spends `limit` on `.gc.lock` then `limit` again: worst case 2x
     `KILN_LOCK_TIMEOUT`, and the gc wait prints no "waiting for" line.
