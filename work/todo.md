@@ -11,15 +11,13 @@ wish list; the value is in recording the ones nobody has got to yet.
 
 Small, clear, and could be picked up without a design decision.
 
-- Linux as root: `PublisherTests.CleanupThatCannotDeleteDoesNotThrow` fails (root ignores the dir
-  mode, so the delete succeeds); `NativeExecTests.FailedExecLeavesSignalStateAsItWas` also failed
-  there, likely the SA_RESTORER diff fixed 2026-12-09. Both failed before the clean-lock-gc change too (cloud container, SDK 10.0.405, 2026-12-09).
 - `FileLock.IsRunning` treating `Win32Exception` as running (2026-12-09) has no test: it needs a
   process Windows denies access to. Check on wp1 with another user's or an elevated process.
 - `release.yml`: a re-run for a moved tag rebuilds and `--skip-duplicate` keeps what an earlier
   failed run already pushed, so one version can mix RID packages from two commits, silently.
 - Integration tests hit their 2-minute waits under full-suite load on this Mac (2026-12-09:
-  `JitAfterBuildKeepsNative`, `FailedPublishBacksOffThenRetries`; each passed alone).
+  `JitAfterBuildKeepsNative`, `FailedPublishBacksOffThenRetries`; each passed alone). Also Linux
+  cloud container 2026-12-11: `LostNativeBinaryIsRepublished` (2m 10s full suite, 10 s alone).
 - `HangTests` attach tests now skip under Yama `ptrace_scope` != 0 (non-root) and on macOS outside
   `_developer` (2026-12-09), and on macOS under GitHub Actions, where createdump hangs 2 min past
   both checks (cause not found). Unverified: whether createdump can dump kiln's NativeAOT process
@@ -29,8 +27,6 @@ Small, clear, and could be picked up without a design decision.
 - Linux `FinishedPublisherIsNotTheScriptsZombie` failed in CI before billing blocked runs; cause
   not found (2026-12-09).
 - Review d240db79..34e5d8d0 (2026-12-09), open:
-  - `Runner.cs:77` retry catches only `DirectoryNotFoundException`; `clean` moving the entry dir
-    between `AtomicFile.Write`'s temp write and `File.Move` throws `FileNotFoundException`, run exits 1.
   - `Commands.cs:166` clean treats an unreadable meta as meta-less and skips the build-lock check.
   - `FileLock.cs:67` `AcquireBuild` spends `limit` on `.gc.lock` then `limit` again: worst case 2x
     `KILN_LOCK_TIMEOUT`, and the gc wait prints no "waiting for" line.
