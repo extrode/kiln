@@ -4,6 +4,8 @@ namespace Kiln.Tests;
 
 public class PublisherTests
 {
+    [System.Runtime.InteropServices.DllImport("libc")] static extern uint geteuid();
+
     [Fact]
     public void CleanPublishIsNative() =>
         Assert.Equal(PublishResult.Native, Publisher.Classify(0, "  ld: warning: building for macOS-12.0\n  a.cs -> /x/\n"));
@@ -37,6 +39,8 @@ public class PublisherTests
     public void CleanupThatCannotDeleteDoesNotThrow()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        // Root ignores the dir mode, so the delete succeeds and there is nothing to test.
+        Assert.SkipWhen(geteuid() == 0, "root can delete from a read-only dir");
         using var d = new TestDir();
         var locked = Path.Combine(d.Path, "art", "locked");
         Directory.CreateDirectory(locked);
@@ -77,6 +81,7 @@ public class PublisherTests
     public void LeftoverThatCannotBeDeletedDoesNotFailThePublish()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix file modes");
+        Assert.SkipWhen(geteuid() == 0, "root can delete from a read-only dir");
         using var d = new TestDir();
         var entry = new Entry(d.Path, "k", Path.Combine(d.Path, "x.cs"), "x");
         var locked = Path.Combine(entry.Dir, "old-1", "sub");
