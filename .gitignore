@@ -5,7 +5,9 @@ obj/
 .claude/worktrees/
 *.user
 .DS_Store
-/dist/
+# dist/docs-site is the published docs site and is committed (scripts/build-docs.sh).
+/dist/*
+!/dist/docs-site/
 
 # Local-only: inventory of private repos, kept out of the public repo.
 /docs/migration.md

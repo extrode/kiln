@@ -13,6 +13,10 @@ sections that apply; drop the empty ones rather than leaving them blank.
 
 Merged into `dev`, not yet tagged.
 
+## [0.2.0] - 2026-12-09
+
+Tagged `v0.2.0` and on nuget.org. Contents as listed below, as the entries were written under Unreleased before the tag.
+
 ### Added
 - `Extrode.Kiln` on nuget.org: `dotnet tool install -g Extrode.Kiln`. A RID-specific tool: one
   NativeAOT package per RID (osx, linux, linux-musl, win; arm64 and x64) and a framework-dependent
