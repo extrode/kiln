@@ -63,6 +63,8 @@ public class AtomicFileTests
         var dir = Path.Combine(d.Path, "entry");
         var path = Path.Combine(dir, "meta");
         Directory.CreateDirectory(path); // the rename target is a dir: not a vanished-dir error
-        Assert.ThrowsAny<IOException>(() => AtomicFile.WriteCreatingDir(path, [1]));
+        // Windows reports a rename onto a dir as UnauthorizedAccessException, Unix as IOException.
+        var e = Record.Exception(() => AtomicFile.WriteCreatingDir(path, [1]));
+        Assert.True(e is IOException or UnauthorizedAccessException, $"got {e?.GetType().Name ?? "no exception"}");
     }
 }
